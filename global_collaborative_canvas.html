@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Global Collaborative Canvas</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome for crisp tool icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden; /* Prevent scrolling while drawing */
+            touch-action: none; /* Prevent default touch gestures like pull-to-refresh */
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* Subtle dot grid background for the infinite-feel workspace */
+        .canvas-bg {
+            background-color: #f8fafc;
+            background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+
+        /* Custom range slider styling */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 18px;
+            width: 18px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            transition: transform 0.1s ease;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #e2e8f0;
+            border-radius: 999px;
+        }
+
+        /* Custom color input styling */
+        input[type="color"] {
+            -webkit-appearance: none;
+            border: none;
+            padding: 0;
+        }
+        input[type="color"]::-webkit-color-swatch-wrapper {
+            padding: 0;
+        }
+        input[type="color"]::-webkit-color-swatch {
+            border: none;
+            border-radius: 50%;
+        }
+    </style>
+</head>
+<body class="canvas-bg w-screen h-screen relative">
+
+    <!-- Main Drawing Canvas -->
+    <canvas id="drawing-canvas" class="absolute inset-0 w-full h-full cursor-crosshair block z-0"></canvas>
+
+    <!-- Top Header / Status Bar -->
+    <header class="fixed top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-3 pointer-events-none">
+        <!-- App Brand & Connection Status -->
+        <div class="bg-white/90 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl px-4 py-2.5 flex items-center gap-3 pointer-events-auto">
+            <div class="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white shadow-sm">
+                <i class="fa-solid fa-paintbrush text-sm"></i>
+            </div>
+            <div>
+                <h1 class="text-sm font-bold text-slate-800 leading-tight">Global Canvas</h1>
+                <div class="flex items-center gap-1.5 text-xs text-slate-500">
+                    <span id="status-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                    <span id="status-text">Connecting...</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Active Users & User ID Badge -->
+        <div class="bg-white/90 backdrop-blur-md border border-slate-200/80 shadow-lg rounded-2xl px-4 py-2 flex items-center gap-4 pointer-events-auto">
+            <!-- Active Artists Counter -->
+            <div class="flex items-center gap-2" title="Artists active in the last 2 minutes">
+                <div class="flex -space-x-1.5">
+                    <div class="w-6 h-6 rounded-full bg-emerald-100 border-2 border-white flex items-center justify-center text-emerald-600 text-xs">
+                        <i class="fa-solid fa-user"></i>
+                    </div>
+                    <div class="w-6 h-6 rounded-full bg-blue-100 border-2 border-white flex items-center justify-center text-blue-600 text-xs">
+                        <i class="fa-solid fa-users"></i>
+                    </div>
+                </div>
+                <span class="text-xs font-semibold text-slate-700">
+                    <span id="active-users-count">1</span> Online
+                </span>
+            </div>
+
+            <div class="h-4 w-px bg-slate-200 hidden sm:block"></div>
+
+            <!-- Current User ID Display (Full ID for discoverability) -->
+            <div class="hidden sm:flex items-center gap-1.5 text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg max-w-[180px] md:max-w-xs truncate" title="Your Session ID">
+                <i class="fa-solid fa-fingerprint text-slate-400"></i>
+                <span id="user-id-display" class="font-mono text-[11px] truncate">Authenticating...</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Floating Bottom Toolbar -->
+    <div class="fixed bottom-5 left-1/2 -translate-x-1/2 z-20 w-[95%] max-w-2xl pointer-events-none">
+        <div class="bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-2xl rounded-3xl p-3 flex flex-wrap items-center justify-between gap-2 sm:gap-4 pointer-events-auto">
+            
+            <!-- Tools: Brush & Eraser -->
+            <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl">
+                <button id="tool-brush" class="tool-btn active bg-white text-blue-600 shadow-sm px-3.5 py-2 rounded-xl text-sm font-medium flex items-center gap-2 transition-all" title="Brush Tool">
+                    <i class="fa-solid fa-pen"></i>
+                    <span class="hidden md:inline">Draw</span>
+                </button>
+                <button id="tool-eraser" class="tool-btn text-slate-600 hover:text-slate-900 px-3.5 py-2 rounded-xl text-sm font-medium flex items-center gap-2 transition-all" title="Eraser Tool">
+                    <i class="fa-solid fa-eraser"></i>
+                    <span class="hidden md:inline">Erase</span>
+                </button>
+            </div>
+
+            <!-- Color Palette & Custom Color Picker -->
+            <div class="flex items-center gap-1.5">
+                <button class="color-swatch w-7 h-7 rounded-full bg-slate-900 ring-2 ring-offset-2 ring-blue-500 transition-transform hover:scale-110" data-color="#0f172a" title="Charcoal"></button>
+                <button class="color-swatch w-7 h-7 rounded-full bg-red-500 transition-transform hover:scale-110" data-color="#ef4444" title="Red"></button>
+                <button class="color-swatch w-7 h-7 rounded-full bg-amber-500 transition-transform hover:scale-110" data-color="#f59e0b" title="Amber"></button>
+                <button class="color-swatch w-7 h-7 rounded-full bg-emerald-500 transition-transform hover:scale-110" data-color="#10b981" title="Emerald"></button>
+                <button class="color-swatch w-7 h-7 rounded-full bg-blue-500 transition-transform hover:scale-110" data-color="#3b82f6" title="Blue"></button>
+                <button class="color-swatch w-7 h-7 rounded-full bg-purple-500 transition-transform hover:scale-110 hidden sm:block" data-color="#a855f7" title="Purple"></button>
+                
+                <!-- Custom Color Input -->
+                <div class="relative w-7 h-7 rounded-full overflow-hidden border border-slate-300 shadow-inner flex items-center justify-center bg-gradient-to-tr from-pink-500 via-yellow-400 to-cyan-400 hover:scale-110 transition-transform" title="Custom Color">
+                    <input type="color" id="custom-color-picker" value="#0f172a" class="w-10 h-10 opacity-0 cursor-pointer absolute inset-0">
+                    <i class="fa-solid fa-eye-dropper text-white text-[10px] drop-shadow pointer-events-none"></i>
+                </div>
+            </div>
+
+            <!-- Brush Size Slider & Live Preview -->
+            <div class="flex items-center gap-2.5 px-2">
+                <div class="w-6 h-6 flex items-center justify-center">
+                    <span id="brush-preview" class="rounded-full bg-slate-900 block transition-all" style="width: 6px; height: 6px;"></span>
+                </div>
+                <input type="range" id="brush-size" min="2" max="40" value="6" class="w-20 sm:w-24" title="Brush Size">
+            </div>
+
+            <!-- Global Actions: Download & Clear -->
+            <div class="flex items-center gap-1.5 border-l border-slate-200 pl-2 sm:pl-3">
+                <button id="btn-download" class="p-2.5 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-colors" title="Download Canvas as PNG">
+                    <i class="fa-solid fa-download"></i>
+                </button>
+                <button id="btn-clear" class="p-2.5 text-slate-600 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors" title="Clear Global Canvas">
+                    <i class="fa-solid fa-trash-can"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Confirmation Modal (Replaces browser confirm()) -->
+    <div id="clear-modal" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 border border-slate-100 transform transition-all">
+            <div class="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center text-xl mb-4">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-800 mb-1">Clear Global Canvas?</h3>
+            <p class="text-sm text-slate-500 mb-6">This will permanently erase the artwork for everyone currently connected to the global workspace.</p>
+            <div class="flex items-center justify-end gap-3">
+                <button id="cancel-clear" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-colors">
+                    Cancel
+                </button>
+                <button id="confirm-clear" class="px-4 py-2.5 rounded-xl text-sm font-semibold bg-red-600 hover:bg-red-700 text-white shadow-md shadow-red-600/20 transition-colors">
+                    Clear Everyone's Canvas
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Banner -->
+    <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-40 bg-slate-800 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg opacity-0 pointer-events-none transition-opacity duration-300 flex items-center gap-2">
+        <i id="toast-icon" class="fa-solid fa-circle-info text-blue-400"></i>
+        <span id="toast-message">Notification</span>
+    </div>
+
+    <!-- Application Logic & Firebase Integration -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, addDoc, setDoc, deleteDoc, onSnapshot, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ==========================================
+        // 1. STATE & CANVAS INITIALIZATION
+        // ==========================================
+        const canvas = document.getElementById('drawing-canvas');
+        const ctx = canvas.getContext('2d');
+
+        // Normalized coordinate space (1920x1080 virtual board) so strokes align accurately across all screen sizes
+        const VIRTUAL_WIDTH = 1920;
+        const VIRTUAL_HEIGHT = 1080;
+
+        let currentUser = null;
+        let isDrawing = false;
+        let currentTool = 'brush'; // 'brush' | 'eraser'
+        let currentColor = '#0f172a';
+        let currentSize = 6;
+
+        // Stroke tracking
+        let currentStrokePoints = [];
+        let allStrokes = []; // Local cache of all synced strokes { id, color, size, tool, points, timestamp, userId }
+        let lastBroadcastTime = 0;
+        let liveStrokeDocRef = null; // Document reference for real-time in-progress stroke streaming
+
+        // Firebase references
+        let db = null;
+        let auth = null;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+        // ==========================================
+        // 2. RESPONSIVE CANVAS & RENDERING ENGINE
+        // ==========================================
+        function resizeCanvas() {
+            const dpr = window.devicePixelRatio || 1;
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.scale(dpr, dpr);
+            redrawAllStrokes();
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // Convert screen coordinates to normalized [0..1] coordinates
+        function getNormalizedCoords(clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            return {
+                x: Number(((clientX - rect.left) / rect.width).toFixed(4)),
+                y: Number(((clientY - rect.top) / rect.height).toFixed(4))
+            };
+        }
+
+        // Convert normalized [0..1] coordinates back to current screen pixels
+        function toScreenCoords(normX, normY) {
+            const rect = canvas.getBoundingClientRect();
+            return {
+                x: normX * rect.width,
+                y: normY * rect.height
+            };
+        }
+
+        // Render a single smooth stroke onto the canvas
+        function drawStroke(stroke) {
+            if (!stroke || !stroke.points || stroke.points.length === 0) return;
+
+            const rect = canvas.getBoundingClientRect();
+            // Scale brush thickness proportionally to screen width
+            const scaleFactor = Math.max(rect.width / 1280, 0.6);
+
+            ctx.save();
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = stroke.size * scaleFactor;
+
+            if (stroke.tool === 'eraser') {
+                ctx.globalCompositeOperation = 'destination-out';
+                ctx.strokeStyle = 'rgba(0,0,0,1)';
+            } else {
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.strokeStyle = stroke.color;
+            }
+
+            ctx.beginPath();
+            const start = toScreenCoords(stroke.points[0].x, stroke.points[0].y);
+            ctx.moveTo(start.x, start.y);
+
+            if (stroke.points.length === 1) {
+                // Single dot click/tap
+                ctx.lineTo(start.x + 0.1, start.y + 0.1);
+            } else {
+                // Smooth quadratic curve interpolation
+                for (let i = 1; i < stroke.points.length - 1; i++) {
+                    const p1 = toScreenCoords(stroke.points[i].x, stroke.points[i].y);
+                    const p2 = toScreenCoords(stroke.points[i + 1].x, stroke.points[i + 1].y);
+                    const midX = (p1.x + p2.x) / 2;
+                    const midY = (p1.y + p2.y) / 2;
+                    ctx.quadraticCurveTo(p1.x, p1.y, midX, midY);
+                }
+                const last = toScreenCoords(stroke.points[stroke.points.length - 1].x, stroke.points[stroke.points.length - 1].y);
+                ctx.lineTo(last.x, last.y);
+            }
+
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // Redraw entire canvas from sorted stroke history + active local stroke
+        function redrawAllStrokes() {
+            const rect = canvas.getBoundingClientRect();
+            ctx.clearRect(0, 0, rect.width, rect.height);
+
+            // Sort strokes chronologically so layers overlap accurately
+            const sortedStrokes = [...allStrokes].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+            for (const stroke of sortedStrokes) {
+                drawStroke(stroke);
+            }
+
+            // Draw user's active in-progress stroke on top immediately (0ms latency)
+            if (isDrawing && currentStrokePoints.length > 0) {
+                drawStroke({
+                    color: currentColor,
+                    size: currentSize,
+                    tool: currentTool,
+                    points: currentStrokePoints
+                });
+            }
+        }
+
+        // ==========================================
+        // 3. POINTER & TOUCH DRAWING HANDLERS
+        // ==========================================
+        function startDrawing(clientX, clientY) {
+            isDrawing = true;
+            const pt = getNormalizedCoords(clientX, clientY);
+            currentStrokePoints = [pt];
+            redrawAllStrokes();
+            broadcastLiveStroke();
+        }
+
+        function continueDrawing(clientX, clientY) {
+            if (!isDrawing) return;
+            const pt = getNormalizedCoords(clientX, clientY);
+            const lastPt = currentStrokePoints[currentStrokePoints.length - 1];
+
+            // Filter out micro-movements to keep Firestore payloads compact and fast
+            const dist = Math.hypot(pt.x - lastPt.x, pt.y - lastPt.y);
+            if (dist < 0.0015) return;
+
+            currentStrokePoints.push(pt);
+            redrawAllStrokes();
+
+            // Stream live updates every 120ms so others see the line forming in real time
+            const now = Date.now();
+            if (now - lastBroadcastTime > 120) {
+                lastBroadcastTime = now;
+                broadcastLiveStroke();
+            }
+        }
+
+        async function stopDrawing() {
+            if (!isDrawing) return;
+            isDrawing = false;
+
+            const finalPoints = [...currentStrokePoints];
+            currentStrokePoints = [];
+
+            if (finalPoints.length === 0 || !currentUser || !db) return;
+
+            try {
+                const strokesCol = collection(db, 'artifacts', appId, 'public', 'data', 'strokes');
+                const strokePayload = {
+                    userId: currentUser.uid,
+                    color: currentColor,
+                    size: currentSize,
+                    tool: currentTool,
+                    pointsJson: JSON.stringify(finalPoints), // Serialize nested array for Firestore compliance
+                    timestamp: Date.now(),
+                    isComplete: true
+                };
+
+                if (liveStrokeDocRef) {
+                    // Finalize the existing live document
+                    await setDoc(liveStrokeDocRef, strokePayload);
+                    liveStrokeDocRef = null;
+                } else {
+                    await addDoc(strokesCol, strokePayload);
+                }
+            } catch (err) {
+                console.error("Error saving stroke:", err);
+                showToast("Failed to sync stroke", "error");
+            }
+        }
+
+        // Broadcast partial stroke while user is still dragging
+        async function broadcastLiveStroke() {
+            if (!currentUser || !db || currentStrokePoints.length === 0) return;
+
+            try {
+                const strokesCol = collection(db, 'artifacts', appId, 'public', 'data', 'strokes');
+                const payload = {
+                    userId: currentUser.uid,
+                    color: currentColor,
+                    size: currentSize,
+                    tool: currentTool,
+                    pointsJson: JSON.stringify(currentStrokePoints),
+                    timestamp: Date.now(),
+                    isComplete: false
+                };
+
+                if (!liveStrokeDocRef) {
+                    liveStrokeDocRef = doc(strokesCol);
+                }
+                await setDoc(liveStrokeDocRef, payload);
+            } catch (err) {
+                // Silently ignore transient network hiccups during mid-stroke streaming
+            }
+        }
+
+        // Mouse Listeners
+        canvas.addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;
+            startDrawing(e.clientX, e.clientY);
+        });
+        window.addEventListener('mousemove', (e) => continueDrawing(e.clientX, e.clientY));
+        window.addEventListener('mouseup', stopDrawing);
+
+        // Touch Listeners
+        canvas.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                e.preventDefault();
+                startDrawing(e.touches[0].clientX, e.touches[0].clientY);
+            }
+        }, { passive: false });
+
+        canvas.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 1 && isDrawing) {
+                e.preventDefault();
+                continueDrawing(e.touches[0].clientX, e.touches[0].clientY);
+            }
+        }, { passive: false });
+
+        window.addEventListener('touchend', stopDrawing);
+        window.addEventListener('touchcancel', stopDrawing);
+
+        // ==========================================
+        // 4. TOOLBAR & UI CONTROLS
+        // ==========================================
+        const brushBtn = document.getElementById('tool-brush');
+        const eraserBtn = document.getElementById('tool-eraser');
+        const swatches = document.querySelectorAll('.color-swatch');
+        const customColorPicker = document.getElementById('custom-color-picker');
+        const brushSizeInput = document.getElementById('brush-size');
+        const brushPreview = document.getElementById('brush-preview');
+        const downloadBtn = document.getElementById('btn-download');
+        const clearBtn = document.getElementById('btn-clear');
+        const clearModal = document.getElementById('clear-modal');
+        const cancelClearBtn = document.getElementById('cancel-clear');
+        const confirmClearBtn = document.getElementById('confirm-clear');
+
+        function updateBrushPreview() {
+            const size = Math.min(Math.max(currentSize, 4), 24);
+            brushPreview.style.width = `${size}px`;
+            brushPreview.style.height = `${size}px`;
+            brushPreview.style.backgroundColor = currentTool === 'eraser' ? '#cbd5e1' : currentColor;
+            brushPreview.style.border = currentTool === 'eraser' ? '1px dashed #64748b' : 'none';
+        }
+
+        function setTool(tool) {
+            currentTool = tool;
+            if (tool === 'brush') {
+                brushBtn.classList.add('bg-white', 'text-blue-600', 'shadow-sm');
+                brushBtn.classList.remove('text-slate-600');
+                eraserBtn.classList.remove('bg-white', 'text-blue-600', 'shadow-sm');
+                eraserBtn.classList.add('text-slate-600');
+            } else {
+                eraserBtn.classList.add('bg-white', 'text-blue-600', 'shadow-sm');
+                eraserBtn.classList.remove('text-slate-600');
+                brushBtn.classList.remove('bg-white', 'text-blue-600', 'shadow-sm');
+                brushBtn.classList.add('text-slate-600');
+            }
+            updateBrushPreview();
+        }
+
+        function setColor(hex) {
+            currentColor = hex;
+            setTool('brush');
+            swatches.forEach(s => {
+                if (s.dataset.color.toLowerCase() === hex.toLowerCase()) {
+                    s.classList.add('ring-2', 'ring-offset-2', 'ring-blue-500');
+                } else {
+                    s.classList.remove('ring-2', 'ring-offset-2', 'ring-blue-500');
+                }
+            });
+            updateBrushPreview();
+        }
+
+        brushBtn.addEventListener('click', () => setTool('brush'));
+        eraserBtn.addEventListener('click', () => setTool('eraser'));
+
+        swatches.forEach(swatch => {
+            swatch.addEventListener('click', () => setColor(swatch.dataset.color));
+        });
+
+        customColorPicker.addEventListener('input', (e) => {
+            setColor(e.target.value);
+        });
+
+        brushSizeInput.addEventListener('input', (e) => {
+            currentSize = parseInt(e.target.value, 10);
+            updateBrushPreview();
+        });
+
+        // Download PNG with clean white background
+        downloadBtn.addEventListener('click', () => {
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = canvas.width;
+            tempCanvas.height = canvas.height;
+            const tempCtx = tempCanvas.getContext('2d');
+
+            // Fill solid background so transparent eraser strokes look white
+            tempCtx.fillStyle = '#f8fafc';
+            tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+            tempCtx.drawImage(canvas, 0, 0);
+
+            const link = document.createElement('a');
+            link.download = `global-canvas-${new Date().toISOString().slice(0,10)}.png`;
+            link.href = tempCanvas.toDataURL('image/png');
+            link.click();
+            showToast("Artwork downloaded!", "success");
+        });
+
+        // Clear Global Canvas Modal Logic
+        clearBtn.addEventListener('click', () => {
+            clearModal.classList.remove('hidden');
+            clearModal.classList.add('flex');
+        });
+
+        cancelClearBtn.addEventListener('click', () => {
+            clearModal.classList.add('hidden');
+            clearModal.classList.remove('flex');
+        });
+
+        confirmClearBtn.addEventListener('click', async () => {
+            clearModal.classList.add('hidden');
+            clearModal.classList.remove('flex');
+
+            if (!currentUser || !db) return;
+            showToast("Clearing global canvas...", "info");
+
+            try {
+                const strokesCol = collection(db, 'artifacts', appId, 'public', 'data', 'strokes');
+                const snapshot = await getDocs(strokesCol);
+                const deletePromises = snapshot.docs.map(d => deleteDoc(d.ref));
+                await Promise.all(deletePromises);
+                showToast("Global canvas cleared!", "success");
+            } catch (err) {
+                console.error("Error clearing canvas:", err);
+                showToast("Could not clear canvas", "error");
+            }
+        });
+
+        // Toast Helper
+        let toastTimeout;
+        function showToast(msg, type = 'info') {
+            const toast = document.getElementById('toast');
+            const toastMsg = document.getElementById('toast-message');
+            const toastIcon = document.getElementById('toast-icon');
+
+            toastMsg.textContent = msg;
+            toastIcon.className = type === 'error'
+                ? 'fa-solid fa-circle-exclamation text-red-400'
+                : type === 'success'
+                ? 'fa-solid fa-circle-check text-emerald-400'
+                : 'fa-solid fa-circle-info text-blue-400';
+
+            toast.classList.remove('opacity-0');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('opacity-0');
+            }, 3000);
+        }
+
+        // ==========================================
+        // 5. FIREBASE AUTHENTICATION & REAL-TIME SYNC
+        // ==========================================
+        async function initFirebase() {
+            const statusDot = document.getElementById('status-dot');
+            const statusText = document.getElementById('status-text');
+            const userIdDisplay = document.getElementById('user-id-display');
+
+            try {
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                // RULE 3: Authenticate FIRST before querying Firestore
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        currentUser = user;
+                        statusDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                        statusText.textContent = 'Live Sync Active';
+                        userIdDisplay.textContent = user.uid;
+
+                        subscribeToStrokes();
+                        startPresenceHeartbeat();
+                    }
+                });
+            } catch (error) {
+                console.error("Firebase initialization error:", error);
+                statusDot.className = 'w-2 h-2 rounded-full bg-red-500';
+                statusText.textContent = 'Offline Mode';
+                showToast("Connection error. Working offline.", "error");
+            }
+        }
+
+        // Listen to all public strokes in real time
+        function subscribeToStrokes() {
+            if (!currentUser || !db) return;
+
+            // RULE 1 & RULE 2: Strict public path, simple collection query without orderBy/limit
+            const strokesCol = collection(db, 'artifacts', appId, 'public', 'data', 'strokes');
+
+            onSnapshot(strokesCol, (snapshot) => {
+                const updatedStrokes = [];
+                snapshot.forEach((docSnap) => {
+                    const data = docSnap.data();
+                    // Skip our own in-progress stroke since we already render it locally at 0ms latency
+                    if (isDrawing && data.userId === currentUser.uid && !data.isComplete) {
+                        return;
+                    }
+                    try {
+                        const points = JSON.parse(data.pointsJson || '[]');
+                        updatedStrokes.push({
+                            id: docSnap.id,
+                            color: data.color || '#0f172a',
+                            size: data.size || 6,
+                            tool: data.tool || 'brush',
+                            points: points,
+                            timestamp: data.timestamp || 0,
+                            userId: data.userId
+                        });
+                    } catch (e) {
+                        // Skip malformed stroke JSON
+                    }
+                });
+
+                allStrokes = updatedStrokes;
+                redrawAllStrokes();
+            }, (error) => {
+                console.error("Stroke sync error:", error);
+            });
+        }
+
+        // Track active users via lightweight presence heartbeats
+        function startPresenceHeartbeat() {
+            if (!currentUser || !db) return;
+
+            const presenceCol = collection(db, 'artifacts', appId, 'public', 'data', 'presence');
+            const myPresenceDoc = doc(db, 'artifacts', appId, 'public', 'data', 'presence', currentUser.uid);
+
+            const sendHeartbeat = async () => {
+                if (!currentUser) return;
+                try {
+                    await setDoc(myPresenceDoc, {
+                        uid: currentUser.uid,
+                        lastActive: Date.now()
+                    });
+                } catch (e) {
+                    // Ignore background heartbeat failures
+                }
+            };
+
+            // Send immediate heartbeat and refresh every 25 seconds
+            sendHeartbeat();
+            setInterval(sendHeartbeat, 25000);
+
+            // Listen for active users within the last 60 seconds
+            onSnapshot(presenceCol, (snapshot) => {
+                const now = Date.now();
+                let activeCount = 0;
+                snapshot.forEach((docSnap) => {
+                    const data = docSnap.data();
+                    if (data.lastActive && (now - data.lastActive) < 60000) {
+                        activeCount++;
+                    }
+                });
+                document.getElementById('active-users-count').textContent = Math.max(activeCount, 1);
+            }, (error) => {
+                console.error("Presence sync error:", error);
+            });
+        }
+
+        // Initialize canvas size and start Firebase on load
+        window.addEventListener('load', () => {
+            resizeCanvas();
+            updateBrushPreview();
+            initFirebase();
+        });
+    </script>
+</body>
+</html>
